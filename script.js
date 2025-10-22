@@ -11,55 +11,57 @@ const BASE_URL = "https://www.themealdb.com/api/json/v1/1/";
 const SEARCH_URL = `${BASE_URL}search.php?s=`;
 const LOOKUP_URL = `${BASE_URL}lookup.php?i=`;
 
+const cache = new Map();
+
 searchBtn.addEventListener("click", searchMeals);
-
 mealsContainer.addEventListener("click", handleMealClick);
-
 backBtn.addEventListener("click", () => mealDetails.classList.add("hidden"));
-
 searchInput.addEventListener("keypress", (e) => {
   if (e.key === "Enter") searchMeals();
 });
 
 async function searchMeals() {
-  const searchTerm = searchInput.value.trim();
+  const searchTerm = searchInput.value.trim().toLowerCase();
 
   if (!searchTerm) {
-    errorContainer.textContent = "Please enter a search term";
-    errorContainer.classList.remove("hidden");
+    showError("Please enter a search term");
     return;
   }
 
+  resultHeading.innerHTML = `Loading... <i class="fas fa-spinner fa-spin"></i>`;
+  mealsContainer.innerHTML = "";
+  errorContainer.classList.add("hidden");
+
   try {
-    resultHeading.textContent = `Searching for "${searchTerm}"...`;
-    mealsContainer.innerHTML = "";
-    errorContainer.classList.add("hidden");
+    if (cache.has(searchTerm)) {
+      const cachedMeals = cache.get(searchTerm);
+      displayMeals(cachedMeals);
+      resultHeading.textContent = `Search results for "${searchTerm}":`;
+      return;
+    }
 
     const response = await fetch(`${SEARCH_URL}${searchTerm}`);
     const data = await response.json();
 
-    if (data.meals === null) {
-      resultHeading.textContent = ``;
-      mealsContainer.innerHTML = "";
-      errorContainer.textContent = `No recipes found for "${searchTerm}". Try another search term!`;
-      errorContainer.classList.remove("hidden");
-    } else {
-      resultHeading.textContent = `Search results for "${searchTerm}":`;
-      displayMeals(data.meals);
-      searchInput.value = "";
+    if (!data.meals) {
+      showError(`No recipes found for "${searchTerm}". Try another search term!`);
+      return;
     }
+
+    cache.set(searchTerm, data.meals);
+
+    resultHeading.textContent = `Search results for "${searchTerm}":`;
+    displayMeals(data.meals);
+    searchInput.value = "";
   } catch (error) {
-    errorContainer.textContent = "Something went wrong. Please try again later.";
-    errorContainer.classList.remove("hidden");
+    showError("Something went wrong. Please try again later.");
   }
 }
 
 function displayMeals(meals) {
-  mealsContainer.innerHTML = "";
-
-  
-  meals.forEach((meal) => {
-    mealsContainer.innerHTML += `
+  const html = meals
+    .map(
+      (meal) => `
       <div class="meal" data-meal-id="${meal.idMeal}">
         <img src="${meal.strMealThumb}" alt="${meal.strMeal}">
         <div class="meal-info">
@@ -67,8 +69,11 @@ function displayMeals(meals) {
           ${meal.strCategory ? `<div class="meal-category">${meal.strCategory}</div>` : ""}
         </div>
       </div>
-    `;
-  });
+    `
+    )
+    .join("");
+
+  mealsContainer.innerHTML = html;
 }
 
 async function handleMealClick(e) {
@@ -78,6 +83,7 @@ async function handleMealClick(e) {
   const mealId = mealEl.getAttribute("data-meal-id");
 
   try {
+    resultHeading.innerHTML = `Loading details... <i class="fas fa-spinner fa-spin"></i>`;
     const response = await fetch(`${LOOKUP_URL}${mealId}`);
     const data = await response.json();
 
@@ -85,54 +91,58 @@ async function handleMealClick(e) {
       const meal = data.meals[0];
 
       const ingredients = [];
-
       for (let i = 1; i <= 20; i++) {
-        if (meal[`strIngredient${i}`] && meal[`strIngredient${i}`].trim() !== "") {
-          ingredients.push({
-            ingredient: meal[`strIngredient${i}`],
-            measure: meal[`strMeasure${i}`],
-          });
+        const ingredient = meal[`strIngredient${i}`];
+        const measure = meal[`strMeasure${i}`];
+        if (ingredient && ingredient.trim() !== "") {
+          ingredients.push({ ingredient, measure });
         }
       }
 
       mealDetailsContent.innerHTML = `
-           <img src="${meal.strMealThumb}" alt="${meal.strMeal}" class="meal-details-img">
-           <h2 class="meal-details-title">${meal.strMeal}</h2>
-           <div class="meal-details-category">
-             <span>${meal.strCategory || "Uncategorized"}</span>
-           </div>
-           <div class="meal-details-instructions">
-             <h3>Instructions</h3>
-             <p>${meal.strInstructions}</p>
-           </div>
-           <div class="meal-details-ingredients">
-             <h3>Ingredients</h3>
-             <ul class="ingredients-list">
-               ${ingredients
-                 .map(
-                   (item) => `
-                 <li><i class="fas fa-check-circle"></i> ${item.measure} ${item.ingredient}</li>
-               `
-                 )
-                 .join("")}
-             </ul>
-           </div>
-           ${
-             meal.strYoutube
-               ? `
-             <a href="${meal.strYoutube}" target="_blank" class="youtube-link">
-               <i class="fab fa-youtube"></i> Watch Video
-             </a>
-           `
-               : ""
-           }
-         `;
+        <img src="${meal.strMealThumb}" alt="${meal.strMeal}" class="meal-details-img">
+        <h2 class="meal-details-title">${meal.strMeal}</h2>
+        <div class="meal-details-category">
+          <span>${meal.strCategory || "Uncategorized"}</span>
+        </div>
+        <div class="meal-details-instructions">
+          <h3>Instructions</h3>
+          <p>${meal.strInstructions}</p>
+        </div>
+        <div class="meal-details-ingredients">
+          <h3>Ingredients</h3>
+          <ul class="ingredients-list">
+            ${ingredients
+              .map(
+                (item) => `
+              <li><i class="fas fa-check-circle"></i> ${item.measure} ${item.ingredient}</li>
+            `
+              )
+              .join("")}
+          </ul>
+        </div>
+        ${
+          meal.strYoutube
+            ? `
+          <a href="${meal.strYoutube}" target="_blank" class="youtube-link">
+            <i class="fab fa-youtube"></i> Watch Video
+          </a>
+        `
+            : ""
+        }
+      `;
 
       mealDetails.classList.remove("hidden");
+      resultHeading.textContent = "";
       mealDetails.scrollIntoView({ behavior: "smooth" });
     }
   } catch (error) {
-    errorContainer.textContent = "Could not load recipe details. Please try again later.";
-    errorContainer.classList.remove("hidden");
+    showError("Could not load recipe details. Please try again later.");
   }
+}
+
+function showError(msg) {
+  resultHeading.textContent = "";
+  errorContainer.textContent = msg;
+  errorContainer.classList.remove("hidden");
 }
